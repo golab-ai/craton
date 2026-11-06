@@ -88,16 +88,26 @@ class MolPrepare:
         ctab = str(ctab).lower()
         if ctab not in ("v2000", "v3000"):
             raise ValueError(f"ctab must be v2000 or v3000, got {ctab}")
+        from craton.craton.chem.format.smiles_parse import isomeric_smiles
+        from rdkit import Chem
+
+        def _connectivity_smiles(smiles):
+            parsed = Chem.MolFromSmiles(smiles) if smiles else None
+            if parsed is None:
+                return smiles
+            return Chem.MolToSmiles(parsed, isomericSmiles=False)
+
         molecules = MX.molecule_create(inputs)
         molecules2 = MX.molecule_prepare(molecules,ph_min=ph_min,ph_max=ph_max)
         for ii,molecule in enumerate(molecules2):
             molecule.mole_name = molecules[ii].mole_name
-            if molecule.inchi_key != molecules[ii].inchi_key:
+            origin_smiles = isomeric_smiles(molecules[ii])
+            if _connectivity_smiles(molecule.smiles) != _connectivity_smiles(origin_smiles):
                 if molecules[ii].mole_name != molecules[ii].inchi_key:
                     molecule.mole_name = f"{molecules[ii].mole_name}_charged"
             molecule.associated_data = {}
             molecule.associated_data["smiles"] = molecule.smiles
-            molecule.associated_data["origin_smiles"] = molecules[ii].smiles
+            molecule.associated_data["origin_smiles"] = origin_smiles
             molecule.associated_data["inchi_key"] = molecule.inchi_key
 
         MX.format_convert(molecules2,otype="sdf",ofilename=ofilename,opath=output_directory,extra_var={"ctab":ctab})

@@ -58,3 +58,31 @@ class SmilesData:
         self.inchi_key = self.rdkmol.inchi_key
         self.inchi = self.rdkmol.inchi
 
+
+def isomeric_smiles(molecule):
+    """SMILES that keeps tetrahedral configuration from SDF parity or 3D coordinates."""
+    from rdkit import Chem
+
+    mol_script = MolData("normal")
+    script = mol_script._convert(molecule, extra_var={"structure_3d": True})
+    rdkm = Chem.MolFromMolBlock(script, removeHs=False)
+    if rdkm is None:
+        rdkm = Chem.MolFromMolBlock(script)
+    if rdkm is None:
+        return molecule.smiles
+
+    explicit = any(int(getattr(atom, "chirality", 0) or 0) in (1, 2, 3) for atom in molecule.Atoms)
+    has_3d = False
+    for atom in molecule.Atoms:
+        xyz = getattr(atom, "coordinates", None)
+        if xyz and any(abs(float(value)) > 1e-4 for value in xyz[:3]):
+            has_3d = True
+            break
+    if not explicit and has_3d:
+        Chem.rdmolops.AssignAtomChiralTagsFromStructure(rdkm)
+    smiles = Chem.MolToSmiles(rdkm, isomericSmiles=True)
+    try:
+        return Chem.CanonSmiles(smiles)
+    except Exception:
+        return smiles
+

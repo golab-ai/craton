@@ -31,6 +31,20 @@ def _show_molecule(molecule,attrs=None,extra=None,save_file=True,opath=None,TD_f
     molshow = MoleculeImage(molecule,target=attrs,extra=extra,save_file=save_file,fpath=opath,TD_flag=TD_flag,remove_H_flag=remove_H_flag)
     return molshow
 
+def _apply_bond_stereo(molecule, pairs):
+    if not pairs or not hasattr(molecule, "Bonds"):
+        return
+    by_pair = {}
+    for a1, a2, stereo in pairs:
+        by_pair[frozenset((a1, a2))] = (a1, a2, int(stereo))
+    for bond in molecule.Bonds:
+        found = by_pair.get(frozenset((bond.a1, bond.a2)))
+        if not found:
+            continue
+        bond.stereo_atoms = (found[0], found[1])
+        bond.stereo = found[2]
+
+
 def create_3D(molecule):
     molobj = MolData("normal")
     script = molobj._convert(molecule)
@@ -347,6 +361,7 @@ class FormatMolecule():
                 else:
                     molecules[-1].create_intra_nonbond()
                 molecules[-1].steps.append("topol")
+            _apply_bond_stereo(molecules[-1], data.get("bond_stereo"))
         return molecules
 
     @staticmethod
