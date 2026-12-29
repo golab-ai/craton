@@ -138,7 +138,15 @@ class _Molecule:
                     else:
                         for ii,v in enumerate(vv):
                             setattr(self.Atoms[ii],"formal_charge", v)
-                elif kk in ["ID","mass","ring_size","cis_trans","chirality"]:
+                elif kk == "chirality":
+                    for ii, v in enumerate(vv):
+                        if ii >= len(self.Atoms):
+                            break
+                        try:
+                            self.Atoms[ii].chirality = int(v or 0)
+                        except (TypeError, ValueError):
+                            self.Atoms[ii].chirality = 0
+                elif kk in ["ID","mass","ring_size","cis_trans"]:
                     pass
                 else:
                     if len(vv) != len(self.Atoms):

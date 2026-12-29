@@ -11,6 +11,44 @@ from typing import List, Dict
 from ...utils import  logger
 
 
+def _atom_parity(tokens):
+    if len(tokens) <= 6:
+        return 0
+    try:
+        return int(tokens[6])
+    except (TypeError, ValueError):
+        return 0
+
+
+def _cfg_value(tokens):
+    for token in tokens:
+        if isinstance(token, str) and token.startswith("CFG="):
+            try:
+                return int(token.split("=", 1)[1])
+            except (TypeError, ValueError):
+                return 0
+    return 0
+
+
+def _bond_stereo_field(line):
+    if len(line) < 12:
+        return 0
+    field = line[9:12].strip()
+    if not field:
+        return 0
+    try:
+        return int(field)
+    except ValueError:
+        return 0
+
+
+def _bond_atom_order(bond):
+    stereo_atoms = getattr(bond, "stereo_atoms", None)
+    if stereo_atoms and int(getattr(bond, "stereo", 0) or 0):
+        return stereo_atoms
+    return bond.a1, bond.a2
+
+
 class MolData:
     """.mol format"""
 
@@ -33,6 +71,8 @@ class MolData:
             "formal_charge"  : [0 for i in range(atom_count)],
             "connectivity"   : [[] for i in range(atom_count)],
             "bond_type"      : [[] for i in range(atom_count)],
+            "chirality"      : [],
+            "bond_stereo"    : [],
             "associated_data": {},
             }
         
@@ -41,6 +81,7 @@ class MolData:
             rr = line.strip().split()
             datas["elements"].append(rr[3])
             datas["coordinates"].append([float(rr[4]), float(rr[5]), float(rr[6])])
+            datas["chirality"].append(_cfg_value(rr))
             for rrr in rr[6:]:
                 if rrr[:3] == "CHG":
                     #datas["formal_charge"].append(int(rrr.split("=")[1].strip()))
@@ -60,6 +101,9 @@ class MolData:
             if atom1 not in datas["connectivity"][atom2]:
                 datas["connectivity"][atom2].append(atom1)
                 datas["bond_type"][atom2].append(bond_type)
+            stereo = _cfg_value(rrr)
+            if stereo:
+                datas["bond_stereo"].append([atom1, atom2, stereo])
         
         # regex for the pattern "> <>"
         regexp = re.compile(r">\s+<(.*)>")
@@ -82,6 +126,8 @@ class MolData:
             "formal_charge"  : [0 for i in range(atom_count)],
             "connectivity"   : [[] for i in range(atom_count)],
             "bond_type"      : [[] for i in range(atom_count)],
+            "chirality"      : [],
+            "bond_stereo"    : [],
             "associated_data": {},
             }
 
@@ -89,6 +135,7 @@ class MolData:
             rr = line.strip().split()
             datas["elements"].append(rr[3])
             datas["coordinates"].append([float(rr[0]), float(rr[1]), float(rr[2])])
+            datas["chirality"].append(_atom_parity(rr))
         
         for ii,rr in enumerate(input_script[datas["atom_count"] + 4 : datas["atom_count"] + 4 + datas["bond_count"]]):
             atom1 = int(rr[:3]) - 1
@@ -102,6 +149,9 @@ class MolData:
             if atom1 not in datas["connectivity"][atom2]:
                 datas["connectivity"][atom2].append(atom1)
                 datas["bond_type"][atom2].append(bond_type)
+            stereo = _bond_stereo_field(rr)
+            if stereo:
+                datas["bond_stereo"].append([atom1, atom2, stereo])
         
         if input_script[datas["atom_count"] + 4 + datas["bond_count"]].find("M  CHG") != -1:
             ss = input_script[datas["atom_count"] + 4 + datas["bond_count"]].strip().split()
@@ -160,16 +210,18 @@ class MolData:
         for atom in molecule.Atoms:
             element = "D" if hasattr(atom, "atom_type_name") and atom.atom_type_name == "_D" else atom.element
             x,y,z = atom.coordinates if structure_3d else [0.0000,0.0000,0.0000]
-            script += "%10.4f%10.4f%10.4f%3s  0  0  0  0  0  0  0  0  0  0  0  0\n" % (x,y,z,element)
+            parity = int(getattr(atom, "chirality", 0) or 0)
+            script += "%10.4f%10.4f%10.4f%3s  0  0%3d  0  0  0  0  0  0  0  0  0\n" % (x,y,z,element,parity)
             if getattr(atom,"formal_charge",0) != 0:
                 charges.append([atom.ID, atom.formal_charge])
 
         if hasattr(molecule,"Bonds") and molecule.bond_count > 0:
             for bond in molecule.Bonds:
-                atom1 = bond.a1
-                atom2 = bond.a2
-                script += "%3d%3d%3s  0\n" % (atom1 + 1, atom2 + 1, 
-                                            bond.bond_type if hasattr(bond,"bond_type") else bond.get_type(molecule)) 
+                atom1, atom2 = _bond_atom_order(bond)
+                stereo = int(getattr(bond, "stereo", 0) or 0)
+                script += "%3d%3d%3s%3d\n" % (atom1 + 1, atom2 + 1,
+                                            bond.bond_type if hasattr(bond,"bond_type") else bond.get_type(molecule),
+                                            stereo) 
         if len(charges) > 0:
             script += "M  CHG%3d" % len(charges)
             for cc in charges:
@@ -206,13 +258,21 @@ class MolData:
             charge = getattr(atom, "formal_charge", 0) or 0
             if charge != 0:
                 line += f" CHG={int(charge)}"
+            parity = int(getattr(atom, "chirality", 0) or 0)
+            if parity:
+                line += f" CFG={parity}"
             lines.append(line)
         lines.append("M  V30 END ATOM")
         lines.append("M  V30 BEGIN BOND")
         if hasattr(molecule, "Bonds") and nbonds > 0:
             for ii, bond in enumerate(molecule.Bonds, start=1):
                 bond_type = bond.bond_type if hasattr(bond, "bond_type") else bond.get_type(molecule)
-                lines.append(f"M  V30 {ii} {bond_type} {bond.a1 + 1} {bond.a2 + 1}")
+                atom1, atom2 = _bond_atom_order(bond)
+                line = f"M  V30 {ii} {bond_type} {atom1 + 1} {atom2 + 1}"
+                stereo = int(getattr(bond, "stereo", 0) or 0)
+                if stereo:
+                    line += f" CFG={stereo}"
+                lines.append(line)
         lines.append("M  V30 END BOND")
         lines.append("M  V30 END CTAB")
         lines.append("M  END")

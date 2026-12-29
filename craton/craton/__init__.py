@@ -294,9 +294,14 @@ class MolXpert:
     @staticmethod
     def molecule_prepare(molecules,ph_min=7.4,ph_max=7.4):
         from dimorphite_dl import protonate_smiles
+        from .chem.format.smiles_parse import isomeric_smiles
         prepare_smiles=[]
         for molecule in molecules:
-            prepare_smiles.append(".".join(protonate_smiles(molecule.smiles,ph_min=ph_min,ph_max=ph_max)))
+            try:
+                smiles = isomeric_smiles(molecule)
+            except Exception:
+                smiles = molecule.smiles
+            prepare_smiles.append(".".join(protonate_smiles(smiles,ph_min=ph_min,ph_max=ph_max)))
         
         return MolXpert.molecule_create(prepare_smiles)
 
